@@ -64,13 +64,14 @@ export class Runner {
     // Test mode skips the level tip when fast-forwarding (it would cover the tower in screenshots).
     this.hud.start(this.battle, levelLabel, opts.ff > 0 ? '' : setup.level.tip, setup.level.id === 0 && !opts.auto);
     // Test mode: skip ahead without effects (only state the arena must mirror).
+    const champ = this.battle.loadout.champion;
+    const launchAt = Math.max(0, Math.round((opts.ff - 0.9) / DT));
     for (let t = 0; t < opts.ff / DT && !this.battle.over; t++) {
+      if (opts.launch && champ && t === launchAt && this.battle.phase === 'battle') this.battle.launchChampion(champ);
       this.prevCannon = this.battle.cannonX;
       this.battle.step(autoplayInput(this.battle));
       for (const e of this.battle.events) if (e.t === 'win') d.arena.onWin();
     }
-    const champ = this.battle.loadout.champion;
-    if (opts.launch && champ && this.battle.phase === 'battle') this.battle.launchChampion(champ);
   }
 
   /** Advances by a frame; returns the render interpolation factor. */

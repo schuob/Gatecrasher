@@ -5,7 +5,8 @@
  *   ?level=4&diff=normal   jump straight into a battle (1-based level)
  *   &auto=1                the scripted player fires and aims
  *   &ff=12                 fast-forward the battle this many seconds on start
- *   &launch=1              launch the loadout's champion right after the fast-forward
+ *   &launch=1              launch the loadout's champion during the fast-forward, ~0.9 s before
+ *                          it ends, so it has walked clear of the launch effects for the shot
  *   &seed=7                fixed battle seed (and fixed effect randomness)
  *   &screen=loadout        open a menu screen instead (map, loadout, base, cards)
  *   &unlock=1              pretend every level, launcher and champion is unlocked

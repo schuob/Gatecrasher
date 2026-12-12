@@ -12,12 +12,13 @@ import { type ModelSet, UNIT_MODELS } from './models';
 
 /** World height of each kind at size 1. */
 /** Sized up for the Blender models so their silhouettes read on a phone (the sim's collision radii are separate). */
-const HEIGHT: readonly number[] = [0.56, 0.6, 0.5, 0.64, 0.74, 1.0, 1.3, 1.0, 1.2, 1.2];
+const HEIGHT: readonly number[] = [0.56, 0.6, 0.5, 0.64, 0.74, 1.0, 1.5, 1.25, 1.45, 1.4];
+/** Champions get saturated colours (not near-white) so they stand out from the pale blue crowd. */
 const CHAMP_COLOR: Record<number, number> = {
-  [KIND.gus]: 0x9fd6ff,
+  [KIND.gus]: 0xc08a5a,
   [KIND.zaplynx]: COLORS.yellow,
-  [KIND.frostmane]: COLORS.ice,
-  [KIND.echo]: 0xc28bff,
+  [KIND.frostmane]: 0x4dffd2,
+  [KIND.echo]: 0xb36bff,
 };
 
 function crowdMaterial(): THREE.MeshStandardMaterial {

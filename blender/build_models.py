@@ -280,23 +280,24 @@ def build_gus():
 
 def build_zaplynx():
     b = Builder()
-    b.ico(loc=(0, -0.02, 0.44), size=(0.21, 0.36, 0.18), sub=1)                               # body
-    b.ico(loc=(0, 0.24, 0.5), size=(0.17, 0.15, 0.2), sub=1)                                  # chest
-    b.ico(loc=(0, 0.4, 0.66), size=(0.18, 0.16, 0.15), sub=1)                                 # head
+    # Chunky proportions: from the game's high rear camera a slim cat reads as a sliver.
+    b.ico(loc=(0, -0.02, 0.44), size=(0.28, 0.36, 0.2), sub=1)                                # body
+    b.ico(loc=(0, 0.24, 0.5), size=(0.23, 0.16, 0.22), sub=1)                                 # chest
+    b.ico(loc=(0, 0.4, 0.68), size=(0.24, 0.18, 0.18), sub=1)                                 # head
     b.cube(loc=(0, 0.55, 0.62), size=(0.14, 0.12, 0.09))                                     # muzzle
-    b.mirror_x(b.cone, loc=(0.17, 0.38, 0.6), r1=0.06, depth=0.16, seg=4, rot=(0, 110, 0))    # cheek ruff
-    b.mirror_x(b.cone, loc=(0.11, 0.36, 0.84), r1=0.065, depth=0.24, seg=4, rot=(0, 22, 0))   # tall ears
-    b.mirror_x(b.cone, loc=(0.155, 0.36, 1.02), r1=0.02, depth=0.16, seg=3, rot=(0, 22, 0))   # ear tufts
+    b.mirror_x(b.cone, loc=(0.23, 0.38, 0.62), r1=0.07, depth=0.18, seg=4, rot=(0, 110, 0))   # cheek ruff
+    b.mirror_x(b.cone, loc=(0.15, 0.36, 0.88), r1=0.08, depth=0.28, seg=4, rot=(0, 26, 0))    # tall ears
+    b.mirror_x(b.cone, loc=(0.21, 0.36, 1.08), r1=0.025, depth=0.18, seg=3, rot=(0, 26, 0))   # ear tufts
     for sx in (1, -1):
         for sy, z in ((0.2, 0.17), (-0.22, 0.17)):
-            b.cone(loc=(0.1 * sx, sy, z), r1=0.05, r2=0.075, depth=0.34, seg=5)               # legs
+            b.cone(loc=(0.15 * sx, sy, z), r1=0.06, r2=0.085, depth=0.34, seg=5)              # legs
     for i in range(4):
         b.cone(loc=(0, 0.16 - i * 0.14, 0.6), r1=0.04, depth=0.14, seg=3, rot=(-30, 0, 0))   # crackling back fur
     # Lightning-bolt tail: a zigzag slab standing in the body's plane, rising up and back.
     bolt = [(0.0, 0.0), (0.12, 0.02), (0.08, 0.18), (0.2, 0.2), (0.1, 0.42), (0.28, 0.44), (0.05, 0.78),
             (0.1, 0.5), (-0.06, 0.48), (0.02, 0.28), (-0.1, 0.26), (-0.04, 0.04)]
     plane = Matrix(((0, 0, -1, 0), (-1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # local x -> back, y -> up, z -> side
-    b.slab([(x * 1.2, y * 1.2) for x, y in bolt], 0.07, Matrix.Translation((0, -0.3, 0.46)) @ Matrix.Rotation(math.radians(30), 4, 'X') @ plane)
+    b.slab([(x * 1.35, y * 1.35) for x, y in bolt], 0.1, Matrix.Translation((0, -0.3, 0.46)) @ Matrix.Rotation(math.radians(30), 4, 'X') @ plane)
     return b.finish('zaplynx')
 
 
