@@ -326,7 +326,7 @@ export class LanesView {
       v.root.scale.set(pop, 1 + Math.sin(time * 3 + br.id) * 0.015, pop);
       breakerColor(f, this.tmpColor);
       v.bodyMat.emissive.copy(this.tmpColor);
-      v.bodyMat.emissiveIntensity = 0.28 + v.hit * 0.9;
+      v.bodyMat.emissiveIntensity = 0.5 + v.hit * 0.9;
       v.edgeMat.color.copy(this.tmpColor).multiplyScalar(2.4 + v.hit * 2);
       const cm = v.cracks.material;
       if (cm instanceof THREE.LineBasicMaterial) cm.opacity = Math.min(1, (1 - f) * 1.3);

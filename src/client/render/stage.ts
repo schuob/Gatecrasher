@@ -89,7 +89,9 @@ export class Stage {
     let w = vw;
     let h = vh;
     if (this.forced && this.el.parentElement) {
-      this.el.parentElement.style.cssText = 'align-items:flex-start;justify-content:flex-start';
+      // A forced size as wide as the window means "desktop, letterboxed": keep it centred.
+      const centre = vw >= window.innerWidth;
+      this.el.parentElement.style.cssText = 'align-items:flex-start;justify-content:' + (centre ? 'center' : 'flex-start');
       this.el.style.margin = '0';
     }
     // Fill phones in portrait; letterbox anything wider than 10:16.

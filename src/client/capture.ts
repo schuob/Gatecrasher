@@ -15,6 +15,7 @@ export class FrameCapture {
     private readonly ui: HTMLElement,
     private readonly css: string,
     private readonly max: number,
+    /** Grab one frame in this many: 2 at a fixed 60 Hz loop gives a 30 fps clip. */
     private readonly every = 2,
   ) {}
 
