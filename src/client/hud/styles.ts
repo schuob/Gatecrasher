@@ -6,7 +6,7 @@ export const CSS = `
 }
 #stage { position: relative; margin: 0 auto; overflow: hidden; touch-action: none; box-shadow: 0 0 80px rgba(106,44,255,0.35); }
 #stage canvas { display: block; position: absolute; inset: 0; }
-#ui { position: absolute; inset: 0; pointer-events: none; font-family: var(--font); color: var(--text); user-select: none; -webkit-user-select: none; }
+#ui { container-type: size; position: absolute; inset: 0; pointer-events: none; font-family: var(--font); color: var(--text); user-select: none; -webkit-user-select: none; }
 #ui * { box-sizing: border-box; }
 #ui .layer { position: absolute; inset: 0; }
 #ui .hidden { display: none !important; }
@@ -40,7 +40,7 @@ export const CSS = `
 
 /* Title / map */
 .logo { font-style: italic; font-weight: 900; letter-spacing: 2px; line-height: 1; background: linear-gradient(180deg, #ffffff 0%, #9ff6ff 40%, #00e5ff 60%, #ff2bd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 10px rgba(0,229,255,0.6)) drop-shadow(0 0 22px rgba(255,43,214,0.5)); transform: skewX(-8deg); }
-.logo.big { font-size: clamp(40px, 13vw, 64px); text-align: center; margin: 8px 0 2px; }
+.logo.big { font-size: min(64px, 11.4cqw); letter-spacing: 0.02em; text-align: center; margin: 8px 0 2px; padding: 0 0.12em; white-space: nowrap; }
 .logo.sm { font-size: 20px; }
 .tagline { text-align: center; color: var(--dim); font-weight: 700; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
 .world { margin: 14px 0 6px; padding: 12px 12px 14px; }
@@ -118,6 +118,16 @@ export const CSS = `
 .card .d { font-size: 11px; color: var(--dim); font-weight: 600; flex: 1; }
 .card .btn { padding: 7px 8px; font-size: 11px; letter-spacing: 0.5px; margin-top: 4px; }
 .card.tier3 { border-color: var(--gold); box-shadow: 0 0 18px rgba(255,201,58,0.4); }
+
+/* Gate and breaker number plates (projected over the canvas) */
+.labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.glabel { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 24px; line-height: 1; color: #fff; padding: 0.1em 0.34em 0.12em; border-radius: 0.3em; border: 0.09em solid rgba(255,255,255,0.92); white-space: nowrap; letter-spacing: 0.01em; paint-order: stroke fill; -webkit-text-stroke: 0.1em #07051a; text-shadow: 0 0.07em 0 #07051a; box-shadow: 0 0.12em 0 rgba(7,5,26,0.65), 0 0 0.6em var(--glow, rgba(0,229,255,0.55)); will-change: transform; }
+.glabel.mul { background: linear-gradient(180deg, #19c6e6, #0089b0); --glow: rgba(0,229,255,0.7); }
+.glabel.add { background: linear-gradient(180deg, #3d8bff, #1d4fd0); --glow: rgba(56,140,255,0.7); }
+.glabel.sub { background: linear-gradient(180deg, #ff4f78, #c4163f); --glow: rgba(255,59,107,0.7); }
+.glabel.div { background: linear-gradient(180deg, #e8336a, #9c1240); --glow: rgba(255,59,107,0.6); }
+.glabel.off { background: #3f3b55; border-color: rgba(255,255,255,0.45); color: #c9c4dc; box-shadow: none; }
+.glabel.block { background: linear-gradient(180deg, #ffcf3a, #ff8a1f); color: #fff; border-color: #fff6cc; --glow: rgba(255,170,40,0.75); border-radius: 0.2em; padding: 0.06em 0.3em 0.1em; }
 
 /* Battle HUD */
 .hud { position: absolute; inset: 0; pointer-events: none; }

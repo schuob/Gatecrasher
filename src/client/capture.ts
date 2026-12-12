@@ -42,20 +42,25 @@ export class FrameCapture {
       try {
         const img = await this.overlay(w, h);
         ctx.drawImage(img, 0, 0, w, h);
-      } catch {
+      } catch (err) {
+        console.warn('capture: overlay failed, continuing without it', err);
         this.hudOk = false;
       }
     }
     let blob: Blob | null = null;
     try {
       blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
-    } catch {
+    } catch (err) {
       // A tainted canvas: retry without the overlay from now on.
+      console.warn('capture: toBlob failed', err);
       this.hudOk = false;
       return;
     }
-    if (!blob) return;
-    await fetch('frame?i=' + i, { method: 'POST', body: blob });
+    if (!blob) {
+      console.warn('capture: empty blob');
+      return;
+    }
+    await fetch('frame?i=' + i, { method: 'POST', body: blob }).catch((err: unknown) => console.warn('capture: post failed', err));
   }
 
   private overlay(w: number, h: number): Promise<HTMLImageElement> {

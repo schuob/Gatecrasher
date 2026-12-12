@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Battle } from '../../sim/battle';
 import { CANNON_Y, DANGER_Y, HALF_W, LANE_LEN, TOWER_Y } from '../../sim/config';
-import { gateIsGood, gateLabel } from '../../sim/gates';
 import type { LevelDef } from '../../sim/levels';
+import { LanesView } from './lanes-view';
 import { COLORS, edges, glow, neon } from './look';
 import type { ModelSet } from './models';
 
@@ -53,22 +53,6 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-const PANEL_FRAG = /* glsl */ `
-uniform vec3 uColor;
-uniform float uTime;
-uniform float uFlash;
-uniform float uAlpha;
-varying vec2 vUv;
-void main() {
-  float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(0.0, 0.08, 1.0 - vUv.x);
-  float scan = 0.55 + 0.45 * sin((vUv.y * 14.0 - uTime * 6.0));
-  float grad = mix(0.35, 1.0, vUv.y);
-  float a = (0.22 + 0.18 * scan) * grad * edge * uAlpha + uFlash * 0.6 * edge;
-  gl_FragColor = vec4(uColor * (1.2 + uFlash * 2.0), a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
 const UV_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -86,18 +70,6 @@ void main() {
   float pulse = 0.55 + 0.45 * sin(uTime * (3.0 + uHeat * 6.0));
   float a = fade * (0.16 + 0.1 * stripes) * (0.6 + uHeat * 0.9 * pulse);
   gl_FragColor = vec4(vec3(1.0, 0.23, 0.42) * (1.0 + uHeat * 1.5), a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
-const FIELD_FRAG = /* glsl */ `
-uniform float uTime;
-varying vec2 vUv;
-void main() {
-  float rings = 0.5 + 0.5 * sin((length(vUv - 0.5) * 30.0) - uTime * 5.0);
-  float edge = max(step(0.94, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) * 2.0), 0.0);
-  float a = 0.16 + 0.16 * rings + edge * 0.7;
-  gl_FragColor = vec4(vec3(0.75, 0.35, 1.0) * (1.0 + edge * 1.6), a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -137,21 +109,6 @@ interface Uniform<T> {
 /** One time uniform shared by every animated material. */
 const TIME: Uniform<number> = { value: 0 };
 
-interface GateView {
-  group: THREE.Group;
-  color: Uniform<THREE.Color>;
-  flashU: Uniform<number>;
-  alpha: Uniform<number>;
-  posts: THREE.MeshBasicMaterial;
-  label: THREE.Sprite;
-  canvas: HTMLCanvasElement;
-  tex: THREE.CanvasTexture;
-  text: string;
-  active: boolean;
-  flash: number;
-  w: number;
-}
-
 export class Arena {
   readonly group = new THREE.Group();
   private readonly heatU: Uniform<number> = { value: 0 };
@@ -164,13 +121,10 @@ export class Arena {
   private readonly towerCoreMat: THREE.MeshBasicMaterial;
   private readonly shield: THREE.Mesh;
   private readonly ruins = new THREE.Group();
-  private readonly levelGroup = new THREE.Group();
-  private gates: GateView[] = [];
-  private blades: { obj: THREE.Object3D; spin: number; phase: number }[] = [];
+  readonly lanes = new LanesView();
   private recoil = 0;
   private towerFlash = 0;
   private shieldHit = 0;
-  private level: LevelDef | null = null;
   heat = 0;
   /** Cannon x shown on screen (smoothed between ticks). */
   cannonX = 0;
@@ -284,79 +238,14 @@ export class Arena {
     this.ruins.position.copy(this.tower.position);
     this.ruins.visible = false;
     this.group.add(this.ruins);
-    this.group.add(this.levelGroup);
+    this.group.add(this.lanes.group);
   }
 
-  /** Builds the gates and hazards for a level (and resets the tower). */
+  /** Resets the tower (and its shield) for a level. */
   setLevel(level: LevelDef | null): void {
-    this.level = level;
-    for (const g of this.gates) {
-      g.tex.dispose();
-    }
-    this.levelGroup.clear();
-    this.gates = [];
-    this.blades = [];
     this.tower.visible = true;
     this.ruins.visible = false;
     this.shield.visible = !!level?.shield;
-    if (!level) return;
-    level.gates.forEach((g) => {
-      const v = makeGate(g.w, gateIsGood(g.type) ? (g.type === 'mul' ? COLORS.cyan : COLORS.blue) : COLORS.red);
-      v.group.position.set(g.x, 0, -g.y);
-      this.levelGroup.add(v.group);
-      this.gates.push(v);
-    });
-    for (const f of level.fields ?? []) {
-      const m = new THREE.ShaderMaterial({ vertexShader: UV_VERT, fragmentShader: FIELD_FRAG, uniforms: { uTime: TIME }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.h), m);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(f.x, 0.02, -f.y);
-      this.levelGroup.add(mesh);
-      for (const s of [-1, 1]) {
-        const emit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.35, f.h), glow(0xb05cff, 2.5));
-        emit.position.set(f.x + s * (f.w / 2), 0.17, -f.y);
-        this.levelGroup.add(emit);
-      }
-    }
-    for (const w of level.walls ?? []) {
-      // Drawn with -y up the lane so rotateX maps it straight onto world -z.
-      const shape = new THREE.Shape();
-      const len = w.y1 - w.y0;
-      shape.moveTo(0, 0);
-      shape.lineTo(w.w / 2, -len * 0.35);
-      shape.lineTo(w.w / 2, -len);
-      shape.lineTo(-w.w / 2, -len);
-      shape.lineTo(-w.w / 2, -len * 0.35);
-      shape.closePath();
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false });
-      geo.rotateX(Math.PI / 2);
-      geo.translate(0, 0.8, 0);
-      const mesh = new THREE.Mesh(geo, neon(0x1c1340, 0x3a1580, 0.7));
-      const holder = new THREE.Group();
-      holder.add(mesh, edges(geo, 0xc070ff, 3));
-      holder.position.set(w.x, 0, -w.y0);
-      this.levelGroup.add(holder);
-    }
-    for (const b of level.blades ?? []) {
-      const holder = new THREE.Group();
-      holder.position.set(b.x, 0, -b.y);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.7, 8), neon(0x2a1030, 0x601040, 0.8));
-      post.position.y = 0.35;
-      holder.add(post);
-      const spinner = new THREE.Group();
-      spinner.position.y = 0.42;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(b.len * 2, 0.12, 0.14), glow(COLORS.red, 3.2));
-      spinner.add(bar);
-      for (const s of [-1, 1]) {
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 4), glow(0xffffff, 2));
-        tip.rotation.z = (s * -Math.PI) / 2;
-        tip.position.x = s * (b.len + 0.12);
-        spinner.add(tip);
-      }
-      holder.add(spinner);
-      this.levelGroup.add(holder);
-      this.blades.push({ obj: spinner, spin: b.spin, phase: b.phase ?? 0 });
-    }
   }
 
   onTowerHit(shield: boolean): void {
@@ -368,9 +257,8 @@ export class Arena {
     this.recoil = 1;
   }
 
-  onGate(index: number): void {
-    const g = this.gates[index];
-    if (g) g.flash = 1;
+  onGate(itemId: number): void {
+    this.lanes.onGate(itemId);
   }
 
   /** The tower bursts into ruins. */
@@ -405,37 +293,7 @@ export class Arena {
       this.shieldHitU.value = this.shieldHit;
     }
 
-    // Gates.
-    this.gates.forEach((g, i) => {
-      const gd = this.level?.gates[i];
-      const rt = b?.gates[i];
-      g.flash = Math.max(0, g.flash - dt * 4);
-      g.flashU.value = g.flash;
-      if (gd && b) {
-        const gx = b.gateX[i] ?? gd.x;
-        g.group.position.x += (gx - g.group.position.x) * Math.min(1, dt * 20);
-      } else if (gd) {
-        g.group.position.x = gd.x + (gd.move ? gd.move.amp * Math.sin(time * gd.move.speed + (gd.move.phase ?? 0)) : 0);
-      }
-      if (!gd) return;
-      const text = rt ? gateLabel(rt) : gd.type === 'mul' ? 'x' + gd.value : gd.type === 'add' ? '+' + gd.value : gd.type === 'sub' ? '-' + gd.value : '÷' + gd.value;
-      const active = rt ? rt.active : true;
-      if (text !== g.text || active !== g.active) {
-        g.text = text;
-        g.active = active;
-        const col = !active ? COLORS.grey : gateIsGood(gd.type) ? (gd.type === 'mul' ? COLORS.cyan : COLORS.blue) : COLORS.red;
-        drawLabel(g.canvas, text, col);
-        g.tex.needsUpdate = true;
-        g.color.value.set(col);
-        g.alpha.value = active ? 1 : 0.35;
-        g.posts.color.set(col).multiplyScalar(active ? 2.6 : 0.8);
-      }
-      g.label.position.y = 1.85 + Math.sin(time * 2.4 + i) * 0.05;
-    });
-
-    // Blades.
-    const t = b ? b.time - (1 - alpha) / 30 : time;
-    for (const bl of this.blades) bl.obj.rotation.y = bl.phase + bl.spin * t;
+    this.lanes.update(b, alpha, time, dt);
 
     // Ruins smoulder.
     if (this.ruins.visible) this.ruins.rotation.y = Math.sin(time * 0.5) * 0.02;
@@ -522,67 +380,4 @@ function buildRuins(g: THREE.Group): void {
   }
 }
 
-function makeGate(w: number, color: number): GateView {
-  const group = new THREE.Group();
-  const posts = glow(color, 2.6);
-  for (const s of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.3, 0.12), posts);
-    post.position.set((s * w) / 2, 0.65, 0);
-    group.add(post);
-  }
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.08, 0.12), posts);
-  top.position.y = 1.3;
-  group.add(top);
-  const colorU = { value: new THREE.Color(color) };
-  const flashU = { value: 0 };
-  const alpha = { value: 1 };
-  const panel = new THREE.ShaderMaterial({
-    vertexShader: UV_VERT,
-    fragmentShader: PANEL_FRAG,
-    uniforms: { uColor: colorU, uTime: TIME, uFlash: flashU, uAlpha: alpha },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-  });
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.25), panel);
-  plane.position.y = 0.64;
-  group.add(plane);
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  label.scale.set(1.9, 0.95, 1);
-  label.position.y = 1.85;
-  group.add(label);
-  return { group, color: colorU, flashU, alpha, posts, label, canvas, tex, text: '', active: true, flash: 0, w };
-}
 
-function drawLabel(canvas: HTMLCanvasElement, text: string, color: number): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const css = '#' + color.toString(16).padStart(6, '0');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '900 84px "Avenir Next", "Arial Rounded MT Bold", system-ui, sans-serif';
-  ctx.lineJoin = 'round';
-  ctx.shadowColor = css;
-  ctx.shadowBlur = 22;
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = '#0b0820';
-  ctx.strokeText(text, 128, 68);
-  ctx.fillStyle = css;
-  ctx.fillText(text, 128, 68);
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillText(text, 128, 66);
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = css;
-  ctx.globalAlpha = 0.45;
-  ctx.fillRect(0, 70, 256, 58);
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-}

@@ -131,6 +131,24 @@ export class Sfx {
     for (let k = 0; k < 5; k++) this.tone('sine', 2400 - k * 300, 1600 - k * 200, 0.18, 0.06, k * 0.04);
   }
 
+  breakerHit(): void {
+    if (!this.ok('bhit', 0.06)) return;
+    const p = 1 + (Math.random() - 0.5) * 0.2;
+    this.tone('square', 520 * p, 340 * p, 0.05, 0.05);
+    this.noise(0.05, 0.08, 'bandpass', 2600, 1400, 3);
+  }
+
+  breakerBreak(): void {
+    this.noise(0.5, 0.35, 'lowpass', 3000, 200, 0.8);
+    this.tone('sine', 150, 40, 0.4, 0.45);
+    for (let k = 0; k < 4; k++) this.tone('square', midiHz(76 + k * 4), midiHz(76 + k * 4), 0.08, 0.04, 0.05 + k * 0.05);
+  }
+
+  breakerSpawn(): void {
+    this.tone('sine', 300, 90, 0.25, 0.3);
+    this.noise(0.18, 0.15, 'lowpass', 1200, 200);
+  }
+
   danger(): void {
     if (!this.ok('danger', 0.6)) return;
     this.tone('square', 880, 880, 0.08, 0.06);

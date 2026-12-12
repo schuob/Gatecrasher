@@ -179,12 +179,19 @@ export interface DifficultyDef {
   /** Par scales less than the tower HP on Hard (and more on Easy), so Hard's par is tighter. */
   parMul: number;
   lootMul: number;
+  /** Lane spawner: odds of bad lanes, bad/good gate values, row rate, scroll speed, breaker HP. */
+  badMul: number;
+  badValMul: number;
+  goodValMul: number;
+  rowMul: number;
+  scrollMul: number;
+  breakerHpMul: number;
 }
 
 export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
-  easy: { hpMul: 0.75, rateMul: 0.8, parMul: 0.9, lootMul: 1 },
-  normal: { hpMul: 1, rateMul: 1, parMul: 1, lootMul: 1 },
-  hard: { hpMul: 1.4, rateMul: 1.3, parMul: 1.2, lootMul: 2 },
+  easy: { hpMul: 0.75, rateMul: 0.8, parMul: 0.9, lootMul: 1, badMul: 0.7, badValMul: 0.8, goodValMul: 1.15, rowMul: 0.9, scrollMul: 0.9, breakerHpMul: 0.75 },
+  normal: { hpMul: 1, rateMul: 1, parMul: 1, lootMul: 1, badMul: 1, badValMul: 1, goodValMul: 1, rowMul: 1, scrollMul: 1, breakerHpMul: 1 },
+  hard: { hpMul: 1.4, rateMul: 1.3, parMul: 1.2, lootMul: 2, badMul: 1.5, badValMul: 1.4, goodValMul: 0.85, rowMul: 1.15, scrollMul: 1.15, breakerHpMul: 1.25 },
 };
 
 /** Kind index for a mob or champion id. */

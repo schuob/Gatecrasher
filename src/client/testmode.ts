@@ -10,6 +10,8 @@
  *   &unlock=1              pretend every level, launcher and champion is unlocked
  *   &vw=390&vh=844         force the stage size and pin it top-left (phone shots)
  *   &capture=60            post every 2nd frame (of N) to /frame for a clip
+ *   &fixed=1               drive frames with setTimeout at a fixed 1/60 s (headless virtual
+ *                          time only fires requestAnimationFrame once); implied by capture
  *   &launcher=bertha&mob=knight&champ=gus   override the loadout
  */
 
@@ -26,6 +28,7 @@ export interface TestMode {
   unlock: boolean;
   size: { w: number; h: number } | null;
   capture: number;
+  fixed: boolean;
   launcher: LauncherId | null;
   mob: PlayerMobId | null;
   champion: ChampionId | null;
@@ -59,6 +62,7 @@ export function readTestMode(search: string): TestMode {
     unlock: q.get('unlock') === '1',
     size: vw && vh ? { w: vw, h: vh } : null,
     capture: Math.max(0, Math.floor(num('capture') ?? 0)),
+    fixed: q.get('fixed') === '1' || (num('capture') ?? 0) > 0,
     launcher: oneOf(LAUNCHER_ORDER, launcher) ? launcher : null,
     mob: oneOf(PLAYER_MOBS, mob) ? mob : null,
     champion: oneOf(CHAMPION_ORDER, champ) ? champ : null,

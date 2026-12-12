@@ -23,7 +23,14 @@ import { loadModels } from './render/models';
 import { Stage } from './render/stage';
 import { loadSave, storeSave } from './save';
 import { FrameCapture } from './capture';
+import { Effects } from './game/effects';
+import { Labels } from './hud/labels';
 import { readTestMode, seedMathRandom, type TestMode } from './testmode';
+
+/** Particle count multiplier: low effects keeps 35%, reduced motion 40% (both: 15%). */
+function fxDensity(lowFx: boolean, reducedMotion: boolean): number {
+  return (lowFx ? 0.35 : 1) * (reducedMotion ? 0.4 : 1);
+}
 
 /** Test mode: every level cleared once, buildings maxed, plenty of gold (never stored). */
 function unlockedSave(s: SaveData): SaveData {
@@ -52,6 +59,8 @@ export class App {
   private time = 0;
   private tm: TestMode = readTestMode('');
   private capture: FrameCapture | null = null;
+  private readonly effects: Effects;
+  private readonly labels = new Labels();
 
   private constructor(
     private readonly stage: Stage,
@@ -68,10 +77,11 @@ export class App {
     this.ui = div('');
     this.ui.id = 'ui';
     stage.el.appendChild(this.ui);
+    this.effects = new Effects(fx, arena, stage);
     this.hudLayer = div('layer');
     this.screenLayer = div('layer');
     this.pauseLayer = div('layer hidden');
-    this.ui.append(this.hudLayer, this.screenLayer, this.pauseLayer);
+    this.ui.append(this.labels.root, this.hudLayer, this.screenLayer, this.pauseLayer);
     window.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.runner && !this.runner.paused && !this.runner.battle.over) this.setPaused(true);
@@ -98,8 +108,11 @@ export class App {
     await loader.step(0.75, 'Building the neon');
     const arena = new Arena(models);
     const crowd = new Crowd(models);
-    const fx = new Fx(6000);
-    fx.density = save.lowFx ? 0.35 : 1;
+    const fx = new Fx();
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    stage.reducedMotion = reduced;
+    fx.lifeMul = reduced ? 0.6 : 1;
+    fx.density = fxDensity(save.lowFx, reduced);
     stage.scene.add(arena.group, crowd.group, fx.group);
     const audio = new AudioEngine(save.muted);
     const sfx = new Sfx(audio);
@@ -116,7 +129,8 @@ export class App {
     if (tm.capture > 0) app.capture = new FrameCapture(stage.renderer.domElement, app.ui, CSS, tm.capture);
     stage.renderer.compile(stage.scene, stage.camera);
     await loader.step(1, 'Ready');
-    requestAnimationFrame((t) => app.loop(t));
+    app.last = performance.now();
+    app.next();
     return app;
   }
 
@@ -317,7 +331,7 @@ export class App {
   private toggleLowFx(): void {
     const low = !this.stage.low;
     this.stage.setLowFx(low);
-    this.fx.density = low ? 0.35 : 1;
+    this.fx.density = fxDensity(low, this.stage.reducedMotion);
     this.setSave({ ...this.save, lowFx: low });
   }
 
@@ -349,32 +363,31 @@ export class App {
     } else if (this.demo) {
       const d = this.demo;
       this.demoAcc += dt;
+      let prevX = d.cannonX;
       while (this.demoAcc >= DT) {
         this.demoAcc -= DT;
-        this.arena.cannonX = d.cannonX;
+        prevX = d.cannonX;
         d.step(autoplayInput(d, { skill: 0.9 }));
-        for (const ev of d.events) {
-          if (ev.t === 'clash') this.fx.burst(ev.x, ev.y, 0.3, 3, ev.big ? 0xffe600 : 0x38b6ff, 2.4, 0.3, 0.14);
-          else if (ev.t === 'gate') this.arena.onGate(ev.gate);
-          else if (ev.t === 'fire') this.arena.onFire();
-          else if (ev.t === 'towerHit') this.arena.onTowerHit(ev.shield);
-          else if (ev.t === 'win') {
-            this.arena.onWin();
-            this.fx.burst(ev.x, ev.y + 0.9, 2, 100, 0xff2bd6, 8, 1.0, 0.28);
-          }
-        }
+        this.effects.handle(d, d.events);
       }
       alpha = this.demoAcc / DT;
-      this.arena.cannonX += (d.cannonX - this.arena.cannonX) * alpha;
+      this.arena.cannonX = prevX + (d.cannonX - prevX) * alpha;
+      this.effects.frame(d, dt, this.arena.cannonX);
       battle = d;
       if (d.over || d.time > 90) this.startDemo();
     }
     this.arena.update(battle, alpha, this.time, dt);
     this.crowd.update(battle, alpha, this.time);
+    this.labels.update(battle, this.stage, alpha, this.runner !== null && this.screen.k === 'battle');
     this.fx.setViewportHeight(this.stage.height);
     this.fx.update(dt);
     this.stage.render(dt);
     this.capture?.grab(this.stage.width, this.stage.height);
-    requestAnimationFrame((t) => this.loop(t));
+    this.next();
+  }
+
+  private next(): void {
+    if (this.tm.fixed) setTimeout(() => this.loop(this.last + 1000 / 60), 1000 / 60);
+    else requestAnimationFrame((t) => this.loop(t));
   }
 }

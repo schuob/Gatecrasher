@@ -26,8 +26,10 @@ export class Stage {
   private lowFx = false;
   width = 1;
   height = 1;
-  /** Camera shake amount (decays). */
+  /** Camera shake amount (decays). Ignored with reduced motion. */
   shake = 0;
+  /** prefers-reduced-motion: no camera shake. */
+  reducedMotion = false;
   /** High, steep camera: cannon near the bottom, tower near the top, whole lane width in view. */
   private readonly camBase = new THREE.Vector3(0, 18, 5);
   private readonly look = new THREE.Vector3(0, 0, -8.3);
@@ -113,6 +115,7 @@ export class Stage {
   }
 
   render(dt: number): void {
+    if (this.reducedMotion) this.shake = 0;
     const s = this.shake;
     this.camera.position.copy(this.camBase);
     if (s > 0.001) {

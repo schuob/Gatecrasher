@@ -66,7 +66,7 @@ export function passGate(g: GateRuntime, count: number, ignoreMinus = false): Ga
   }
 }
 
-/** Label shown on the gate: x3, +12 (remaining pool), -8, ÷2. */
+/** Label shown on the gate: x3, +12 (remaining pool), -8, /2 (a slash reads better than ÷ at small sizes). */
 export function gateLabel(g: GateRuntime): string {
   switch (g.type) {
     case 'mul':
@@ -76,7 +76,7 @@ export function gateLabel(g: GateRuntime): string {
     case 'sub':
       return '-' + g.pool;
     case 'div':
-      return '÷' + g.value;
+      return '/' + g.value;
   }
 }
 

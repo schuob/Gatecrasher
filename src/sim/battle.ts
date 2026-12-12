@@ -13,6 +13,10 @@ import {
   RED_BASE_SPEED, SOFT_CAP, SPAWN_DELAY, TIER_MUL, TOWER_REACH, TOWER_Y,
 } from './config';
 import { type GateRuntime, type GateType, newGate, passGate } from './gates';
+import {
+  BLADE_LEN, BREAKER_H, BREAKER_W, BREAKER_Y, breakerHp, DESPAWN_Y, FIELD_H, GATE_W, generateRow, LANE_COUNT, LANE_W, type LaneContent,
+  laneX, layoutSeed, SPAWN_Y, WALL_LEN,
+} from './lanes';
 import { type LevelDef, parFor } from './levels';
 import { Rng } from './rng';
 import { type BattleStats } from './scoring';
@@ -53,7 +57,10 @@ export interface BattleInput {
 
 export type BattleEvent =
   | { t: 'fire'; x: number; giant: boolean }
-  | { t: 'gate'; gate: number; type: GateType; x: number; y: number; good: boolean }
+  | { t: 'gate'; item: number; type: GateType; value: number; x: number; y: number; good: boolean }
+  | { t: 'breakerHit'; id: number; x: number; y: number; dmg: number }
+  | { t: 'breakerBreak'; id: number; x: number; y: number; maxHp: number }
+  | { t: 'breakerSpawn'; id: number; x: number; y: number }
   | { t: 'clash'; x: number; y: number; big: boolean }
   | { t: 'pop'; x: number; y: number }
   | { t: 'shrink'; x: number; y: number }
@@ -83,6 +90,36 @@ export interface Tower {
   /** Spawner stunned (s). */
   stun: number;
 }
+
+/** A gate or obstacle scrolling down one lane. */
+export interface LaneItem {
+  /** Unique per battle; 0 for a free slot. */
+  id: number;
+  alive: boolean;
+  lane: number;
+  x: number;
+  y: number;
+  py: number;
+  c: LaneContent;
+  gate: GateRuntime | null;
+  /** Blade angle (radians). */
+  angle: number;
+}
+
+/** A stationary block in a lane: soaks up units until its HP runs out. */
+export interface Breaker {
+  id: number;
+  lane: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+}
+
+/** Lane item slots; a unit remembers passed gates by slot bit, so at most 32. */
+export const MAX_ITEMS = 32;
+export const MAX_BREAKERS = 2;
 
 export const MAX_PICKUPS = 160;
 
@@ -123,9 +160,12 @@ export class Battle {
   readonly mods: BattleMods;
   readonly units = new Units();
   readonly pickups = new Pickups();
-  readonly gates: GateRuntime[];
-  /** Current x of each gate (moving gates slide). */
-  readonly gateX: Float32Array;
+  /** Lane item slots (see LaneItem). */
+  readonly items: LaneItem[] = [];
+  readonly breakers: Breaker[] = [];
+  /** Seconds between rows and scroll speed after difficulty. */
+  readonly rowEvery: number;
+  readonly scroll: number;
   readonly tower: Tower;
   readonly rng: Rng;
   readonly par: number;
@@ -157,6 +197,14 @@ export class Battle {
   readonly stats = { unitsFired: 0, towerDamage: 0, dangerEntries: 0, gold: 0, bricks: 0, endTime: 0 };
 
   private spawnClock = 0;
+  private readonly rowRng: Rng;
+  private readonly breakerRng: Rng;
+  private nextRow = Infinity;
+  private nextBreaker = Infinity;
+  private serial = 0;
+  private lastRow: LaneContent[] | null = null;
+  /** Every row the spawner has dealt, in order (fixed per level and difficulty). */
+  readonly dealt: LaneContent[][] = [];
   private trickleNext: number[];
   private waveBase = 0;
   private waveDone: boolean[];
@@ -176,9 +224,24 @@ export class Battle {
     this.rate = d.rateMul;
     this.hpMul = d.hpMul;
     this.par = parFor(setup.level, setup.difficulty);
-    this.gates = setup.level.gates.map((g) => newGate(g.type, g.value));
-    this.gateX = new Float32Array(this.gates.length);
-    setup.level.gates.forEach((g, i) => (this.gateX[i] = g.x));
+    for (let s = 0; s < MAX_ITEMS; s++) {
+      this.items.push({ id: 0, alive: false, lane: 0, x: 0, y: 0, py: 0, c: { k: 'empty' }, gate: null, angle: 0 });
+    }
+    const seed = layoutSeed(setup.level.id, setup.difficulty);
+    this.rowRng = new Rng(seed);
+    this.breakerRng = new Rng(seed ^ 0x9e3779b9);
+    const recipe = setup.level.recipe;
+    this.rowEvery = recipe ? recipe.rowEvery / d.rowMul : Infinity;
+    this.scroll = recipe ? recipe.scroll * d.scrollMul : 0;
+    this.nextBreaker = recipe?.breakers ? recipe.breakers.first : Infinity;
+    if (recipe && this.scroll > 0) {
+      // Fill the lanes so the first rows are already on their way.
+      const gap = Math.max(0.5, this.rowEvery * this.scroll);
+      const rows: number[] = [];
+      for (let y = SPAWN_Y; y > 4.2; y -= gap) rows.push(y);
+      for (let k = rows.length - 1; k >= 0; k--) this.spawnRow(rows[k] ?? SPAWN_Y);
+      this.nextRow = this.rowEvery;
+    }
     const hp = Math.round(setup.level.towerHp * this.hpMul);
     const sh = Math.round((setup.level.shield ?? 0) * this.hpMul);
     this.tower = { x: 0, halfW: TOWER_HALF_W, hp, maxHp: hp, shield: sh, maxShield: sh, calm: 0, stun: 0 };
@@ -225,9 +288,10 @@ export class Battle {
       this.updateSpawner();
       this.updateFlame(input.fire);
     }
-    this.updateGateMotion();
+    this.updateLanes();
     this.move();
     this.hazards();
+    this.breakerHits();
     this.champions();
     if (this.phase === 'battle') {
       this.combat();
@@ -425,12 +489,126 @@ export class Battle {
 
   // ---- Movement ----
 
-  private updateGateMotion(): void {
-    this.level.gates.forEach((g, i) => {
-      if (!g.move) return;
-      const lim = HALF_W - g.w / 2;
-      this.gateX[i] = Math.max(-lim, Math.min(lim, g.x + g.move.amp * Math.sin(this.time * g.move.speed + (g.move.phase ?? 0))));
+  // ---- Lanes ----
+
+  /** Scrolls lane items, spawns rows and breakers on their timers. */
+  private updateLanes(): void {
+    for (const it of this.items) {
+      if (!it.alive) continue;
+      it.py = it.y;
+      it.y -= this.scroll * DT;
+      if (it.c.k === 'blade') it.angle += it.c.spin * DT;
+      if (it.y < DESPAWN_Y) it.alive = false;
+      // Items scrolling into a breaker are crushed by it.
+      for (const b of this.breakers) if (b.alive && b.lane === it.lane && Math.abs(it.y - b.y) < BREAKER_H * 0.8) it.alive = false;
+    }
+    if (this.phase !== 'battle') return;
+    if (this.time >= this.nextRow) {
+      this.nextRow += this.rowEvery;
+      this.spawnRow(SPAWN_Y);
+    }
+    const br = this.level.recipe?.breakers;
+    if (br && this.time >= this.nextBreaker) {
+      this.nextBreaker += br.every;
+      // Always draw the same numbers so the sequence never depends on play.
+      const rLane = this.breakerRng.next();
+      const rY = this.breakerRng.next();
+      const hp = breakerHp(this.breakerRng, br, DIFFICULTY[this.difficulty], this.level.world);
+      const alive = this.breakers.filter((b) => b.alive);
+      if (alive.length < MAX_BREAKERS) {
+        const free = [0, 1, 2].filter((l) => !alive.some((b) => b.lane === l));
+        const lane = free[Math.floor(rLane * free.length)] ?? 0;
+        this.spawnBreaker(lane, BREAKER_Y[Math.floor(rY * BREAKER_Y.length)] ?? 7.6, hp);
+      }
+    }
+    this.breakers.splice(0, this.breakers.length, ...this.breakers.filter((b) => b.alive));
+  }
+
+  private spawnRow(y: number): void {
+    const recipe = this.level.recipe;
+    if (!recipe) return;
+    const row = generateRow(this.rowRng, recipe, DIFFICULTY[this.difficulty], this.lastRow);
+    this.lastRow = row;
+    this.dealt.push(row);
+    // A lane held by a breaker stays clear until the block is smashed.
+    row.forEach((c, lane) => {
+      if (!this.breakers.some((b) => b.alive && b.lane === lane)) this.spawnItem(lane, c, y);
     });
+  }
+
+  /** Puts a gate or obstacle in a lane at height y. Returns the item or null when full/empty. */
+  spawnItem(lane: number, c: LaneContent, y: number): LaneItem | null {
+    if (c.k === 'empty') return null;
+    const slot = this.items.findIndex((it) => !it.alive);
+    const it = this.items[slot];
+    if (!it) return null;
+    // Units that passed the slot's previous gate must be able to pass this one.
+    const mask = ~(1 << slot);
+    const u = this.units;
+    for (let i = 0; i < u.n; i++) u.gates[i] = (u.gates[i] ?? 0) & mask;
+    it.id = ++this.serial;
+    it.alive = true;
+    it.lane = lane;
+    it.x = laneX(lane);
+    it.y = y;
+    it.py = y;
+    it.c = c;
+    it.gate = c.k === 'gate' ? newGate(c.type, c.value) : null;
+    it.angle = c.k === 'blade' ? this.rowRng.next() * Math.PI : 0;
+    return it;
+  }
+
+  spawnBreaker(lane: number, y: number, hp: number): Breaker {
+    const b: Breaker = { id: ++this.serial, lane, x: laneX(lane), y, hp, maxHp: hp, alive: true };
+    this.breakers.push(b);
+    for (const it of this.items) if (it.alive && it.lane === lane && Math.abs(it.y - y) < BREAKER_H * 0.8) it.alive = false;
+    this.events.push({ t: 'breakerSpawn', id: b.id, x: b.x, y });
+    return b;
+  }
+
+  /** Units (either side) running into a breaker chip it by their attack and are used up. */
+  private breakerHits(): void {
+    if (this.breakers.length === 0) return;
+    const u = this.units;
+    const hw = BREAKER_W / 2;
+    const hh = BREAKER_H / 2;
+    for (let i = 0; i < u.n; i++) {
+      if (!u.alive(i)) continue;
+      const f = u.flags[i] ?? 0;
+      if ((f & F_FLY) !== 0) continue;
+      const x = u.x[i] ?? 0;
+      const y = u.y[i] ?? 0;
+      const r = u.radius[i] ?? 0.15;
+      for (const b of this.breakers) {
+        if (!b.alive || Math.abs(x - b.x) > hw + r || Math.abs(y - b.y) > hh + r) continue;
+        const blue = u.side[i] === SIDE_BLUE;
+        const atk = Math.max(0.01, u.atk[i] ?? 1);
+        let dmg: number;
+        if ((f & F_CHAMP) !== 0) {
+          // Champions smash on, pushed back until the block gives.
+          dmg = Math.min(b.hp, atk);
+          u.y[i] = blue ? b.y - hh - r : b.y + hh + r;
+        } else {
+          const count = u.count[i] ?? 1;
+          dmg = Math.min(b.hp, atk * count);
+          const used = Math.min(count, Math.max(1, Math.ceil(dmg / atk - 1e-6)));
+          if (used >= count) this.killUnit(i);
+          else {
+            u.count[i] = count - used;
+            u.y[i] = blue ? b.y - hh - r : b.y + hh + r;
+          }
+        }
+        b.hp = Math.max(0, b.hp - dmg);
+        if (this.gateBudget-- > 0) this.events.push({ t: 'breakerHit', id: b.id, x, y: blue ? b.y - hh : b.y + hh, dmg });
+        if (b.hp <= 1e-4) {
+          b.alive = false;
+          b.hp = 0;
+          if (blue) this.stats.gold += b.maxHp * 0.5 * this.mods.goldMul;
+          this.events.push({ t: 'breakerBreak', id: b.id, x: b.x, y: b.y, maxHp: b.maxHp });
+        }
+        break;
+      }
+    }
   }
 
   private move(): void {
@@ -509,78 +687,62 @@ export class Battle {
 
   private hazards(): void {
     const u = this.units;
-    const lv = this.level;
-    const gates = lv.gates;
-    const walls = lv.walls ?? [];
-    const fields = lv.fields ?? [];
-    const blades = lv.blades ?? [];
+    const items = this.items;
     const n = u.n;
+    const gateHalf = GATE_W / 2;
     for (let i = 0; i < n; i++) {
       if (u.side[i] !== SIDE_BLUE || !u.alive(i)) continue;
       const f = u.flags[i] ?? 0;
       const champ = (f & F_CHAMP) !== 0;
       const r = u.radius[i] ?? 0.15;
-      // Splitter walls fork the stream.
-      if ((f & F_FLY) === 0) {
-        for (const w of walls) {
-          const y = u.y[i] ?? 0;
-          if (y < w.y0 - r || y > w.y1 + r) continue;
-          // Wedge: narrower at the bottom tip.
-          const along = Math.max(0, Math.min(1, (y - w.y0) / Math.max(0.01, (w.y1 - w.y0) * 0.35)));
-          const half = (w.w / 2) * along + r;
-          const dx = (u.x[i] ?? 0) - w.x;
+      for (let s = 0; s < MAX_ITEMS; s++) {
+        const it = items[s];
+        if (!it || !it.alive) continue;
+        const x = u.x[i] ?? 0;
+        if (Math.abs(x - it.x) > LANE_W / 2 + r) continue;
+        const y = u.y[i] ?? 0;
+        const c = it.c;
+        if (c.k === 'gate') {
+          if (champ && (f & F_GATES) === 0) continue;
+          // Crossing test relative to the moving gate.
+          if (!((u.py[i] ?? 0) - it.py < 0 && y - it.y >= 0)) continue;
+          const bit = 1 << s;
+          if (((u.gates[i] ?? 0) & bit) !== 0) continue;
+          if (Math.abs(x - it.x) > gateHalf + r * 0.5) continue;
+          u.gates[i] = (u.gates[i] ?? 0) | bit;
+          if (it.gate) this.applyGate(i, it, it.gate);
+          if (!u.alive(i)) break;
+        } else if (c.k === 'wall') {
+          // A wedge, tip at the bottom: forks the stream to both sides of the lane.
+          if ((f & F_FLY) !== 0 || y < it.y - r || y > it.y + WALL_LEN + r) continue;
+          const along = Math.max(0, Math.min(1, (y - it.y) / (WALL_LEN * 0.35)));
+          const half = 0.32 * along + r;
+          const dx = x - it.x;
           if (Math.abs(dx) >= half) continue;
           const dir = dx > 0 || (dx === 0 && (i & 1) === 1) ? 1 : -1;
-          u.x[i] = w.x + dir * half;
-          u.vx[i] = dir * 1.1;
-        }
-      }
-      // Gates.
-      if (!champ || (f & F_GATES) !== 0) {
-        for (let g = 0; g < gates.length && g < 32; g++) {
-          const gd = gates[g];
-          const gr = this.gates[g];
-          if (!gd || !gr) continue;
-          const py = u.py[i] ?? 0;
-          const y = u.y[i] ?? 0;
-          if (!(py < gd.y && y >= gd.y)) continue;
-          const bit = 1 << g;
-          if (((u.gates[i] ?? 0) & bit) !== 0) continue;
-          if (Math.abs((u.x[i] ?? 0) - (this.gateX[g] ?? 0)) > gd.w / 2 + r * 0.5) continue;
-          u.gates[i] = (u.gates[i] ?? 0) | bit;
-          if (!u.alive(i)) break;
-          this.applyGate(i, g, gr);
-          if (!u.alive(i)) break;
-        }
-        if (!u.alive(i)) continue;
-      }
-      // Shrink fields.
-      if (!champ && (f & (F_FLY | F_MINI)) === 0) {
-        for (const fd of fields) {
-          if (Math.abs((u.x[i] ?? 0) - fd.x) > fd.w / 2 || Math.abs((u.y[i] ?? 0) - fd.y) > fd.h / 2) continue;
+          u.x[i] = it.x + dir * half;
+          u.vx[i] = dir * 0.9;
+        } else if (c.k === 'field') {
+          if (champ || (f & (F_FLY | F_MINI)) !== 0) continue;
+          if (Math.abs(x - it.x) > gateHalf || Math.abs(y - it.y) > FIELD_H / 2) continue;
           u.flags[i] = (u.flags[i] ?? 0) | F_MINI;
           u.maxHp[i] = (u.maxHp[i] ?? 1) * 0.5;
           u.hp[i] = (u.hp[i] ?? 1) * 0.5;
           u.atk[i] = (u.atk[i] ?? 1) * 0.5;
           u.radius[i] = r * 0.65;
           u.size[i] = (u.size[i] ?? 1) * 0.6;
-          if (this.gateBudget-- > 0) this.events.push({ t: 'shrink', x: u.x[i] ?? 0, y: u.y[i] ?? 0 });
-          break;
-        }
-      }
-      // Blade bars.
-      if (!champ && (f & F_GIANT) === 0) {
-        for (const b of blades) {
-          const a = (b.phase ?? 0) + b.spin * this.time;
-          const ex = Math.cos(a) * b.len;
-          const ey = Math.sin(a) * b.len;
-          const qx = (u.x[i] ?? 0) - b.x;
-          const qy = (u.y[i] ?? 0) - b.y;
-          const t = Math.max(-1, Math.min(1, (qx * ex + qy * ey) / (b.len * b.len)));
+          if (this.gateBudget-- > 0) this.events.push({ t: 'shrink', x, y });
+        } else if (c.k === 'blade') {
+          if (champ || (f & F_GIANT) !== 0) continue;
+          const ex = Math.cos(it.angle) * BLADE_LEN;
+          const ey = Math.sin(it.angle) * BLADE_LEN;
+          const qx = x - it.x;
+          const qy = y - it.y;
+          const t = Math.max(-1, Math.min(1, (qx * ex + qy * ey) / (BLADE_LEN * BLADE_LEN)));
           const dx = qx - ex * t;
           const dy = qy - ey * t;
           if (dx * dx + dy * dy > (r + BLADE_REACH) * (r + BLADE_REACH)) continue;
-          if (this.clashBudget-- > 0) this.events.push({ t: 'pop', x: u.x[i] ?? 0, y: u.y[i] ?? 0 });
+          if (this.clashBudget-- > 0) this.events.push({ t: 'pop', x, y });
           this.killUnit(i);
           break;
         }
@@ -588,14 +750,14 @@ export class Battle {
     }
   }
 
-  private applyGate(i: number, g: number, gr: GateRuntime): void {
+  private applyGate(i: number, it: LaneItem, gr: GateRuntime): void {
     const u = this.units;
     const f = u.flags[i] ?? 0;
     const was = gr.active;
     const res = passGate(gr, u.count[i] ?? 0, (f & F_IGNORE) !== 0 && gr.type === 'sub');
     if (res.usedIgnore) u.flags[i] = f & ~F_IGNORE;
     if (was && this.gateBudget-- > 0) {
-      this.events.push({ t: 'gate', gate: g, type: gr.type, x: u.x[i] ?? 0, y: u.y[i] ?? 0, good: gr.type === 'mul' || gr.type === 'add' });
+      this.events.push({ t: 'gate', item: it.id, type: gr.type, value: gr.value, x: u.x[i] ?? 0, y: it.y, good: gr.type === 'mul' || gr.type === 'add' });
     }
     if (res.pass <= 0) {
       this.killUnit(i);
