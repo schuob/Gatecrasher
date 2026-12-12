@@ -5,6 +5,7 @@
  *   ?level=4&diff=normal   jump straight into a battle (1-based level)
  *   &auto=1                the scripted player fires and aims
  *   &ff=12                 fast-forward the battle this many seconds on start
+ *   &launch=1              launch the loadout's champion right after the fast-forward
  *   &seed=7                fixed battle seed (and fixed effect randomness)
  *   &screen=loadout        open a menu screen instead (map, loadout, base, cards)
  *   &unlock=1              pretend every level, launcher and champion is unlocked
@@ -23,6 +24,7 @@ export interface TestMode {
   difficulty: Difficulty | null;
   auto: boolean;
   ff: number;
+  launch: boolean;
   seed: number | null;
   screen: 'map' | 'loadout' | 'base' | 'cards' | null;
   unlock: boolean;
@@ -57,6 +59,7 @@ export function readTestMode(search: string): TestMode {
     difficulty: oneOf(DIFFICULTIES, diff) ? diff : null,
     auto: q.get('auto') === '1',
     ff: Math.max(0, num('ff') ?? 0),
+    launch: q.get('launch') === '1',
     seed: num('seed'),
     screen: oneOf(SCREENS, screen) ? screen : null,
     unlock: q.get('unlock') === '1',

@@ -18,6 +18,8 @@ export interface RunnerOptions {
   auto: boolean;
   /** Seconds to fast-forward on start (test mode). */
   ff: number;
+  /** Launch the champion once the fast-forward ends (test mode). */
+  launch?: boolean;
 }
 
 export interface RunnerDeps {
@@ -67,6 +69,8 @@ export class Runner {
       this.battle.step(autoplayInput(this.battle));
       for (const e of this.battle.events) if (e.t === 'win') d.arena.onWin();
     }
+    const champ = this.battle.loadout.champion;
+    if (opts.launch && champ && this.battle.phase === 'battle') this.battle.launchChampion(champ);
   }
 
   /** Advances by a frame; returns the render interpolation factor. */

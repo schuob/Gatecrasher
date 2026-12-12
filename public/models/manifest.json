@@ -1,3 +1,18 @@
 {
-  "models": []
+  "models": [
+    "pip",
+    "ninja",
+    "bat",
+    "knight",
+    "bear",
+    "brute",
+    "gus",
+    "zaplynx",
+    "frostmane",
+    "echo",
+    "coin",
+    "brick",
+    "tower",
+    "cannon"
+  ]
 }

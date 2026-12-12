@@ -11,7 +11,8 @@ import { type ModelSet, UNIT_MODELS } from './models';
  */
 
 /** World height of each kind at size 1. */
-const HEIGHT: readonly number[] = [0.42, 0.44, 0.36, 0.5, 0.62, 0.86, 1.05, 0.78, 0.92, 0.9];
+/** Sized up for the Blender models so their silhouettes read on a phone (the sim's collision radii are separate). */
+const HEIGHT: readonly number[] = [0.56, 0.6, 0.5, 0.64, 0.74, 1.0, 1.3, 1.0, 1.2, 1.2];
 const CHAMP_COLOR: Record<number, number> = {
   [KIND.gus]: 0x9fd6ff,
   [KIND.zaplynx]: COLORS.yellow,
@@ -24,7 +25,7 @@ function crowdMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance += vColor.rgb * 0.75;\n#endif',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance += vColor.rgb * 0.4;\n#endif',
     );
   };
   return m;

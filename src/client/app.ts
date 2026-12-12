@@ -241,7 +241,7 @@ export class App {
       label,
       () => this.setPaused(true),
       (b) => this.endBattle(levelId, b),
-      { auto: this.tm.auto, ff: this.tm.ff },
+      { auto: this.tm.auto, ff: this.tm.ff, launch: this.tm.launch },
     );
     this.hudLayer.replaceChildren(this.runner.hud.root);
     this.music.play(WORLD_TRACK[level.world] ?? 'meadow');

@@ -3,3 +3,4 @@ dist/
 .test-out/
 *.log
 .DS_Store
+models-sheet.png

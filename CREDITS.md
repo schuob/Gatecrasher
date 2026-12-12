@@ -17,8 +17,9 @@
 Music and sound effects: original, procedurally generated in code (WebAudio
 synthesis) for Gatecrasher. No recordings or samples are used.
 
-3D models: made in Blender by the project. Until they land, the game uses
-simple shapes generated in code.
+3D models: original, made in Blender by the project. They are built by the
+Python script in `blender/build_models.py` (see the README); no third-party
+models are used.
 
 No external images, sound files or fonts are bundled. The interface uses the
 system font of the player's device.
