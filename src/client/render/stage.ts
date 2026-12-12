@@ -5,6 +5,21 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { HALF_W } from '../../sim/config';
 
+/**
+ * The visible width: the narrowest of the layout viewport, the root element and the
+ * visual viewport. Phones can report a layout viewport wider than the screen (for
+ * example while a page is zoomed out); sizing to that pushes the menus off the right edge.
+ */
+function viewportWidth(): number {
+  const ws = [window.innerWidth, document.documentElement.clientWidth, window.visualViewport?.width ?? Infinity].filter((w) => w > 0);
+  return Math.floor(Math.min(...ws));
+}
+
+function viewportHeight(): number {
+  const hs = [window.innerHeight, window.visualViewport?.height ?? Infinity].filter((h) => h > 0);
+  return Math.floor(Math.min(...hs));
+}
+
 /** Portrait play area; on wider screens the stage is letterboxed. */
 export const ASPECT = 9 / 16;
 export const BG = 0x0b0820;
@@ -71,6 +86,7 @@ export class Stage {
     this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', () => this.resize());
+    window.visualViewport?.addEventListener('resize', () => this.resize());
     this.resize();
   }
 
@@ -84,13 +100,13 @@ export class Stage {
   }
 
   resize(): void {
-    const vw = this.forced?.w ?? window.innerWidth;
-    const vh = this.forced?.h ?? window.innerHeight;
+    const vw = this.forced?.w ?? viewportWidth();
+    const vh = this.forced?.h ?? viewportHeight();
     let w = vw;
     let h = vh;
     if (this.forced && this.el.parentElement) {
       // A forced size as wide as the window means "desktop, letterboxed": keep it centred.
-      const centre = vw >= window.innerWidth;
+      const centre = vw >= viewportWidth();
       this.el.parentElement.style.cssText = 'align-items:flex-start;justify-content:' + (centre ? 'center' : 'flex-start');
       this.el.style.margin = '0';
     }

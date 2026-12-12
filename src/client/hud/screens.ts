@@ -94,9 +94,10 @@ export function loadoutScreen(ctx: ScreenCtx, levelId: number, a: LoadoutActions
   const level = LEVELS[levelId];
   const scr = div('screen');
   if (!level) return scr;
-  const top = div('topbar', button('‹', 'iconbtn', () => (ctx.click(), a.back())), div('title', `${level.id + 1} · ${level.name}`), div('sp'), resBar(s));
+  // The level name gets its own line: next to the back button and resources it won't fit a phone.
+  const top = div('topbar', button('‹', 'iconbtn', () => (ctx.click(), a.back())), div('sp'), resBar(s));
   const body = div('scroll');
-  body.append(div('tip', level.tip));
+  body.append(div('title level', `${level.id + 1} · ${level.name}`), div('tip', level.tip));
 
   const lo = s.loadout;
   body.append(div('sect', 'Launcher'));
