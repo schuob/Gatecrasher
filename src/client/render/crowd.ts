@@ -21,6 +21,57 @@ const CHAMP_COLOR: Record<number, number> = {
   [KIND.echo]: 0xb36bff,
 };
 
+/** Ground-ring colour per champion: brighter, signature hues (the ring is what you spot first). */
+const RING_COLOR: Record<number, number> = {
+  [KIND.gus]: 0xff8a2a,
+  [KIND.zaplynx]: 0xffee00,
+  [KIND.frostmane]: 0x5ffcff,
+  [KIND.echo]: 0xb46bff,
+};
+const RING_CAP = 16;
+
+const RING_VERT = /* glsl */ `
+attribute vec4 aRing;
+varying vec2 vUv;
+varying vec4 vRing;
+void main() {
+  vUv = uv;
+  vRing = aRing;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}`;
+
+/*
+ * A flat glowing disc: a bright band at r ~ 0.72 with rotating dashes, framed by
+ * dark edges so it stands out even on top of the bright blue stream, plus a tinted
+ * inner fill. Normal blending (not additive) is what lets the dark edges darken.
+ * aRing = (r, g, b, phase). uMotion = 0 freezes it.
+ */
+const RING_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uMotion;
+uniform float uGain;
+varying vec2 vUv;
+varying vec4 vRing;
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  if (r > 1.0) discard;
+  float t = uTime * uMotion + vRing.a;
+  float pulse = 1.0 + 0.2 * sin(t * 5.0) * uMotion;
+  float rr = 0.74 * (0.98 + 0.02 * pulse);
+  float d = abs(r - rr);
+  float band = smoothstep(0.13, 0.07, d);
+  float edge = smoothstep(0.24, 0.15, d) * (1.0 - band);
+  float a = atan(p.y, p.x);
+  float dash = 0.6 + 0.4 * step(0.0, sin(a * 6.0 + t * 2.4));
+  float fill = smoothstep(rr - 0.05, 0.0, r) * 0.22;
+  vec3 col = vRing.rgb * (band * dash * 2.6 * pulse * uGain) + vRing.rgb * fill * uGain;
+  float alpha = max(band, max(edge * 0.9, fill * 1.6));
+  gl_FragColor = vec4(col / max(alpha, 0.001), alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 function crowdMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.1, flatShading: true });
   m.onBeforeCompile = (shader) => {
@@ -38,6 +89,12 @@ export class Crowd {
   private readonly coins: THREE.InstancedMesh;
   private readonly bricks: THREE.InstancedMesh;
   private readonly auras: THREE.Mesh[] = [];
+  /** One instanced ground ring per champion (and Echo Prime clone). */
+  private readonly rings: THREE.InstancedMesh;
+  private readonly ringData: THREE.InstancedBufferAttribute;
+  private readonly ringTime = { value: 0 };
+  private readonly ringMotion = { value: 1 };
+  private readonly ringGain = { value: 1 };
   private readonly color = new THREE.Color();
   private readonly blue = new THREE.Color(COLORS.blue);
   private readonly red = new THREE.Color(COLORS.red);
@@ -67,6 +124,29 @@ export class Crowd {
       m.frustumCulled = false;
       this.group.add(m);
     }
+    const ringGeo = new THREE.PlaneGeometry(1, 1);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ringData = new THREE.InstancedBufferAttribute(new Float32Array(RING_CAP * 4), 4);
+    this.ringData.setUsage(THREE.DynamicDrawUsage);
+    ringGeo.setAttribute('aRing', this.ringData);
+    this.rings = new THREE.InstancedMesh(
+      ringGeo,
+      new THREE.ShaderMaterial({
+        vertexShader: RING_VERT,
+        fragmentShader: RING_FRAG,
+        uniforms: { uTime: this.ringTime, uMotion: this.ringMotion, uGain: this.ringGain },
+        transparent: true,
+        depthWrite: false,
+        // Drawn over the crowd: under a dense stream the ring would otherwise be buried.
+        depthTest: false,
+      }),
+      RING_CAP,
+    );
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.count = 0;
+    this.rings.frustumCulled = false;
+    this.rings.renderOrder = 5;
+    this.group.add(this.rings);
     const auraMat = glow(COLORS.ice, 1.8, { transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
     for (let i = 0; i < 8; i++) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(CHAMP.auraRadius - 0.08, CHAMP.auraRadius, 48), auraMat);
@@ -77,7 +157,15 @@ export class Crowd {
     }
   }
 
+  /** Low effects: dimmer rings, no pulse. Reduced motion: no pulse or spin. */
+  setRingStyle(lowFx: boolean, reducedMotion: boolean): void {
+    this.ringGain.value = lowFx ? 0.6 : 1;
+    this.ringMotion.value = lowFx || reducedMotion ? 0 : 1;
+  }
+
   update(b: Battle | null, alpha: number, time: number): void {
+    this.ringTime.value = time;
+    this.rings.count = 0;
     for (const m of this.meshes) m.count = 0;
     for (const a of this.auras) a.visible = false;
     this.coins.count = 0;
@@ -104,6 +192,16 @@ export class Crowd {
       if (f & F_FLY) h += 0.45 + Math.sin(time * 6 + seed) * 0.08;
       let rot = blue ? 0 : Math.PI;
       if (f & F_CHAMP) {
+        if (this.rings.count < RING_CAP) {
+          const ri = this.rings.count++;
+          writeMatrix(this.rings.instanceMatrix.array, ri * 16, x, 0.035, -y, 0, Math.max(1.5, s * 1.9));
+          this.color.set(RING_COLOR[k] ?? COLORS.yellow);
+          const rd = this.ringData.array;
+          rd[ri * 4] = this.color.r;
+          rd[ri * 4 + 1] = this.color.g;
+          rd[ri * 4 + 2] = this.color.b;
+          rd[ri * 4 + 3] = seed;
+        }
         if (k === KIND.echo) rot = time * 2;
         h = Math.sin(time * 4 + seed) * 0.06 + (k === KIND.zaplynx ? 0.15 : 0);
         if (k === KIND.frostmane && auras < this.auras.length) {
@@ -125,6 +223,10 @@ export class Crowd {
         ca[slot * 3 + 1] = this.color.g;
         ca[slot * 3 + 2] = this.color.b;
       }
+    }
+    if (this.rings.count > 0) {
+      this.rings.instanceMatrix.needsUpdate = true;
+      this.ringData.needsUpdate = true;
     }
     for (const m of this.meshes) {
       if (m.count === 0) continue;
