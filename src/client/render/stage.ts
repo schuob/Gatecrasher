@@ -32,7 +32,11 @@ export class Stage {
   private readonly camBase = new THREE.Vector3(0, 18, 5);
   private readonly look = new THREE.Vector3(0, 0, -8.3);
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    /** Test mode: a fixed stage size pinned to the top-left corner. */
+    private readonly forced: { w: number; h: number } | null = null,
+  ) {
     this.el = document.createElement('div');
     this.el.id = 'stage';
     root.appendChild(this.el);
@@ -78,10 +82,14 @@ export class Stage {
   }
 
   resize(): void {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = this.forced?.w ?? window.innerWidth;
+    const vh = this.forced?.h ?? window.innerHeight;
     let w = vw;
     let h = vh;
+    if (this.forced && this.el.parentElement) {
+      this.el.parentElement.style.cssText = 'align-items:flex-start;justify-content:flex-start';
+      this.el.style.margin = '0';
+    }
     // Fill phones in portrait; letterbox anything wider than 10:16.
     if (w / h > 10 / 16) w = Math.round(h * ASPECT);
     else if (w / h < 0.42) h = Math.round(w / 0.42);

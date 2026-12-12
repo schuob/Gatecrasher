@@ -1,3 +1,4 @@
+import { autoplayInput } from '../../sim/autoplay';
 import { Battle, type BattleEvent, type BattleSetup } from '../../sim/battle';
 import { CANNON_Y, CHAMPIONS, DT, LAUNCHERS, TOWER_Y } from '../../sim/config';
 import { SIDE_RED } from '../../sim/units';
@@ -12,6 +13,13 @@ import type { Stage } from '../render/stage';
 
 const GATE_COLOR = { mul: COLORS.cyan, add: COLORS.blue, sub: COLORS.red, div: COLORS.red } as const;
 const ULT_COLOR = { gus: 0xffa64d, zaplynx: COLORS.yellow, frostmane: COLORS.ice, echo: 0xc28bff } as const;
+
+export interface RunnerOptions {
+  /** The scripted player drives (test mode). */
+  auto: boolean;
+  /** Seconds to fast-forward on start (test mode). */
+  ff: number;
+}
 
 export interface RunnerDeps {
   stage: Stage;
@@ -42,6 +50,7 @@ export class Runner {
     levelLabel: string,
     onPause: () => void,
     private readonly onEnd: (b: Battle) => void,
+    private readonly opts: RunnerOptions = { auto: false, ff: 0 },
   ) {
     this.battle = new Battle(setup);
     this.hud = new BattleHud(onPause);
@@ -49,7 +58,13 @@ export class Runner {
     d.fx.clear();
     d.input.reset(0);
     d.input.enabled = true;
-    this.hud.start(this.battle, levelLabel, setup.level.tip, setup.level.id === 0);
+    this.hud.start(this.battle, levelLabel, setup.level.tip, setup.level.id === 0 && !opts.auto);
+    // Test mode: skip ahead without effects (only state the arena must mirror).
+    for (let t = 0; t < opts.ff / DT && !this.battle.over; t++) {
+      this.prevCannon = this.battle.cannonX;
+      this.battle.step(autoplayInput(this.battle));
+      for (const e of this.battle.events) if (e.t === 'win') d.arena.onWin();
+    }
   }
 
   /** Advances by a frame; returns the render interpolation factor. */
@@ -57,7 +72,7 @@ export class Runner {
     const b = this.battle;
     const { input, arena } = this.d;
     if (this.paused) return 1;
-    const inp = input.read(dt);
+    const inp = this.opts.auto ? autoplayInput(b) : input.read(dt);
     if (input.used) this.hud.hideHint();
     this.acc += Math.min(dt, 0.1);
     while (this.acc >= DT) {

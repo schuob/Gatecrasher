@@ -22,6 +22,15 @@ import { Fx } from './render/fx';
 import { loadModels } from './render/models';
 import { Stage } from './render/stage';
 import { loadSave, storeSave } from './save';
+import { FrameCapture } from './capture';
+import { readTestMode, seedMathRandom, type TestMode } from './testmode';
+
+/** Test mode: every level cleared once, buildings maxed, plenty of gold (never stored). */
+function unlockedSave(s: SaveData): SaveData {
+  const records: SaveData['records'] = {};
+  for (const l of LEVELS) records[l.id + ':normal'] = { best: 0, stars: 1 };
+  return { ...s, gold: 99999, bricks: 9999, records, buildings: { hall: 5, forge: 4, barracks: 4, shrine: 2, mint: 1 } };
+}
 
 type Screen = { k: 'map' } | { k: 'loadout'; level: number } | { k: 'base' } | { k: 'cards' } | { k: 'battle'; level: number } | { k: 'results' };
 
@@ -41,6 +50,8 @@ export class App {
   private demoAcc = 0;
   private last = performance.now();
   private time = 0;
+  private tm: TestMode = readTestMode('');
+  private capture: FrameCapture | null = null;
 
   private constructor(
     private readonly stage: Stage,
@@ -72,8 +83,15 @@ export class App {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
-    const save = loadSave();
-    const stage = new Stage(root);
+    const tm = readTestMode(location.search);
+    if (tm.seed !== null) seedMathRandom(tm.seed);
+    let save = loadSave();
+    if (tm.unlock) save = unlockedSave(save);
+    if (tm.launcher || tm.mob || tm.champion) {
+      save = { ...save, loadout: { launcher: tm.launcher ?? save.loadout.launcher, mob: tm.mob ?? save.loadout.mob, champion: tm.champion ?? save.loadout.champion } };
+    }
+    if (tm.difficulty) save = { ...save, difficulty: tm.difficulty };
+    const stage = new Stage(root, tm.size);
     stage.setLowFx(save.lowFx);
     await loader.step(0.3, 'Loading models');
     const models = await loadModels((f) => void loader.step(0.3 + f * 0.4, 'Loading models'));
@@ -89,8 +107,13 @@ export class App {
     const input = new Input(stage, stage.renderer.domElement);
     await loader.step(0.9, 'Warming up the shaders');
     const app = new App(stage, arena, crowd, fx, audio, sfx, music, input, save);
+    app.tm = tm;
     app.startDemo();
-    app.go({ k: 'map' });
+    if (tm.level !== null && tm.screen === 'loadout') app.go({ k: 'loadout', level: tm.level });
+    else if (tm.level !== null) app.startBattle(tm.level);
+    else if (tm.screen === 'base' || tm.screen === 'cards') app.go({ k: tm.screen });
+    else app.go({ k: 'map' });
+    if (tm.capture > 0) app.capture = new FrameCapture(stage.renderer.domElement, app.ui, CSS, tm.capture);
     stage.renderer.compile(stage.scene, stage.camera);
     await loader.step(1, 'Ready');
     requestAnimationFrame((t) => app.loop(t));
@@ -112,7 +135,7 @@ export class App {
 
   private setSave(s: SaveData): void {
     this.save = s;
-    storeSave(s);
+    if (!this.tm.unlock) storeSave(s);
   }
 
   private go(s: Screen): void {
@@ -190,7 +213,7 @@ export class App {
 
   private startBattle(levelId: number): void {
     const level = LEVELS[levelId];
-    if (!level || !levelUnlocked(this.save, levelId)) return;
+    if (!level || (!levelUnlocked(this.save, levelId) && !this.tm.unlock)) return;
     const loadout = validLoadout(this.save);
     const difficulty = difficultyUnlocked(this.save, levelId, this.save.difficulty) ? this.save.difficulty : 'normal';
     this.demo = null;
@@ -200,10 +223,11 @@ export class App {
     const label = `${levelId + 1} · ${level.name}` + (difficulty !== 'normal' ? ` · ${difficulty}` : '');
     this.runner = new Runner(
       { stage: this.stage, arena: this.arena, crowd: this.crowd, fx: this.fx, sfx: this.sfx, input: this.input },
-      { level, difficulty, loadout, mods: battleMods(this.save, loadout), seed: (Date.now() & 0xffff) + 1 },
+      { level, difficulty, loadout, mods: battleMods(this.save, loadout), seed: this.tm.seed ?? (Date.now() & 0xffff) + 1 },
       label,
       () => this.setPaused(true),
       (b) => this.endBattle(levelId, b),
+      { auto: this.tm.auto, ff: this.tm.ff },
     );
     this.hudLayer.replaceChildren(this.runner.hud.root);
     this.music.play(WORLD_TRACK[level.world] ?? 'meadow');
@@ -350,6 +374,7 @@ export class App {
     this.fx.setViewportHeight(this.stage.height);
     this.fx.update(dt);
     this.stage.render(dt);
+    this.capture?.grab(this.stage.width, this.stage.height);
     requestAnimationFrame((t) => this.loop(t));
   }
 }
