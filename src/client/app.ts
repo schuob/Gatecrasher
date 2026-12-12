@@ -113,6 +113,7 @@ export class App {
     stage.reducedMotion = reduced;
     fx.lifeMul = reduced ? 0.6 : 1;
     fx.density = fxDensity(save.lowFx, reduced);
+    crowd.setRingStyle(save.lowFx, reduced);
     stage.scene.add(arena.group, crowd.group, fx.group);
     const audio = new AudioEngine(save.muted);
     const sfx = new Sfx(audio);
@@ -241,7 +242,7 @@ export class App {
       label,
       () => this.setPaused(true),
       (b) => this.endBattle(levelId, b),
-      { auto: this.tm.auto, ff: this.tm.ff },
+      { auto: this.tm.auto, ff: this.tm.ff, launch: this.tm.launch },
     );
     this.hudLayer.replaceChildren(this.runner.hud.root);
     this.music.play(WORLD_TRACK[level.world] ?? 'meadow');
@@ -332,6 +333,7 @@ export class App {
     const low = !this.stage.low;
     this.stage.setLowFx(low);
     this.fx.density = fxDensity(low, this.stage.reducedMotion);
+    this.crowd.setRingStyle(low, this.stage.reducedMotion);
     this.setSave({ ...this.save, lowFx: low });
   }
 

@@ -108,17 +108,31 @@ npm run balance  # scripted-player report for every level and difficulty
 
 ### Models
 
-Every model has a simple procedural placeholder. To swap one for a real model,
-put `<name>.glb` in `public/models/` and add its name to
-`public/models/manifest.json`:
+The 3D models are original low-poly designs built by a Blender Python script,
+`blender/build_models.py`: every unit, champion, pickup, the enemy tower and
+the cannon is assembled from code (primitives placed with transforms, plus a
+seeded rock and fur jitter), so they can be rebuilt and tweaked without
+hand-editing meshes. The script exports one `.glb` per model into
+`public/models/` and rewrites `public/models/manifest.json`; the game loads
+whatever the manifest lists and falls back to simple placeholder shapes for
+anything missing.
+
+```
+npm run models          # rebuild public/models/*.glb (needs Blender 4.2 or newer)
+npm run models:sheet    # render models-sheet.png, a contact sheet of every model (needs ffmpeg)
+```
+
+Set `BLENDER=/path/to/blender` if Blender isn't in `/Applications`. The build
+prints each model's triangle count against its budget and fails if one goes
+over: mobs 300, champions 1500, coin and brick 100, tower 4000, cannon 1500.
 
 - Units (one instanced mesh each): `pip`, `ninja`, `bat`, `knight`,
   `bear`, `brute`, `gus`, `zaplynx`, `frostmane`, `echo`, and the
-  loot pickups `coin` and `brick`. All meshes in the file are merged into one
-  shape, centred, stood on the ground and scaled to one unit tall, facing -Z.
-  Colour comes from the team tint, so model them in white or light grey.
+  loot pickups `coin` and `brick`. The game merges the file into one shape,
+  stands it on the ground, scales it to one unit tall and tints it with the
+  team colour, so these are exported untextured, light grey, facing -Z.
 - Scenery: `tower` and `cannon` are used as whole scenes with their own
-  materials.
+  emissive Neon Arcade materials.
 
 The game needs a browser with WebGL 2.
 
